@@ -1,0 +1,94 @@
+---
+# Post-apply verification. Safe to run standalone via verify.yml.
+
+- name: Verify — tailscale backend is Running and online
+  # Poll up to ~30s. After a handler-driven restart the daemon may take a
+  # couple of seconds to re-register with the coordinator before reporting
+  # Online; without retries the in-play verify can race that.
+  become: true
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status_post
+  changed_when: false
+  check_mode: false
+  no_log: true
+  until:
+    - tailscale_status_post.rc == 0
+    - (tailscale_status_post.stdout | from_json).BackendState == "Running"
+    - (tailscale_status_post.stdout | from_json).Self.Online | default(false)
+  retries: 6
+  delay: 5
+
+- name: Verify — assert Running + Online
+  ansible.builtin.assert:
+    that:
+      - (tailscale_status_post.stdout | from_json).BackendState == "Running"
+      - (tailscale_status_post.stdout | from_json).Self.Online | default(false)
+    fail_msg: >-
+      Tailscale backend is not Running/Online. Check `sudo tailscale status`
+      and `journalctl -u tailscaled`.
+
+- name: Verify — re-read default route
+  ansible.builtin.command: ip -json route show default
+  register: tailscale_post_route
+  changed_when: false
+  check_mode: false
+
+- name: Verify — assert default route unchanged
+  # When run standalone (verify.yml), tailscale_pre_default_route is unset so the
+  # default resolves to the current value — the assertion always passes. Pre/post
+  # drift detection only works when site.yml runs preflight.yml first.
+  ansible.builtin.assert:
+    that:
+      - tailscale_post_route.stdout | from_json == tailscale_pre_default_route | default(tailscale_post_route.stdout | from_json)
+    fail_msg: |
+      Default route changed after Tailscale apply.
+      Before: {{ tailscale_pre_default_route | default('(not captured — running verify.yml standalone?)') }}
+      After:  {{ tailscale_post_route.stdout }}
+      Investigate before continuing. Rollback: `sudo tailscale down`.
+
+- name: Verify — re-read /etc/resolv.conf
+  # See preflight.yml for why follow: true is required on Fedora.
+  ansible.builtin.stat:
+    path: /etc/resolv.conf
+    follow: true
+  register: tailscale_post_resolv
+  check_mode: false
+
+- name: Verify — assert resolv.conf checksum unchanged
+  # Same standalone caveat as the route check above: comparison is a no-op unless
+  # preflight.yml set tailscale_pre_resolv_checksum earlier in the same play.
+  ansible.builtin.assert:
+    that:
+      - tailscale_post_resolv.stat.checksum == (tailscale_pre_resolv_checksum | default(tailscale_post_resolv.stat.checksum))
+    fail_msg: |
+      /etc/resolv.conf changed after Tailscale apply.
+      Tailscale is configured with --accept-dns=false; investigate what modified DNS.
+
+- name: Verify — check UDP port is open in resolved zone
+  become: true
+  ansible.builtin.command: >-
+    firewall-cmd --zone={{ tailscale_zone | default(tailscale_firewalld_zone) }}
+    --query-port={{ tailscale_listen_port }}/udp
+  register: tailscale_port_query
+  changed_when: false
+  failed_when: tailscale_port_query.stdout.strip() != "yes"
+  check_mode: false
+
+- name: Verify — check tailscaled bound to custom UDP port
+  become: true
+  ansible.builtin.shell: >-
+    set -o pipefail && ss -unlp "sport = :{{ tailscale_listen_port }}" | grep -q tailscaled
+  args:
+    executable: /bin/bash
+  register: tailscale_port_bound
+  changed_when: false
+  check_mode: false
+
+- name: Verify — summary
+  ansible.builtin.debug:
+    msg:
+      - "Tailscale backend: Running + Online"
+      - "Hostname: {{ tailscale_hostname }}"
+      - "Listen port: UDP {{ tailscale_listen_port }} (open in firewalld zone {{ tailscale_zone | default(tailscale_firewalld_zone) }})"
+      - "Default route: unchanged"
+      - "System DNS: unchanged"

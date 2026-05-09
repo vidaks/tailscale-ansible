@@ -1,0 +1,19 @@
+---
+galaxy_info:
+  role_name: tailscale
+  author: homelab
+  description: >-
+    Install and configure Tailscale on Fedora from the official upstream repo,
+    without modifying system DNS, routing, or existing firewall rules.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Fedora
+      versions:
+        - all
+  galaxy_tags:
+    - networking
+    - vpn
+    - tailscale
+    - fedora
+dependencies: []

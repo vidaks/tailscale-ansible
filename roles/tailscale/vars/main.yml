@@ -1,0 +1,7 @@
+---
+# Internal, non-overridable constants.
+
+tailscale_package: tailscale
+tailscale_service: tailscaled
+tailscale_systemd_override_dir: /etc/systemd/system/tailscaled.service.d
+tailscale_systemd_override_file: /etc/systemd/system/tailscaled.service.d/override.conf

@@ -1,0 +1,68 @@
+---
+- name: Firewall — resolve target zone
+  ansible.builtin.import_tasks: resolve_zone.yml
+
+- name: Firewall — open tailscale UDP port
+  become: true
+  ansible.posix.firewalld:
+    zone: "{{ tailscale_zone }}"
+    port: "{{ tailscale_listen_port }}/udp"
+    permanent: true
+    immediate: true
+    state: enabled
+
+# When this host advertises an exit node or subnet routes, packets arrive on
+# tailscale0 and need to be FORWARDed to the egress interface, then
+# source-NATed to the host's egress IP so internet replies can return.
+#
+# Two firewalld pieces:
+#   1. tailscale0 in the 'trusted' zone — allows the FORWARD chain to accept
+#      traffic from tailnet peers.
+#   2. masquerade enabled on the egress zone — rewrites Mac→internet packet
+#      src from the peer's CGNAT IP to tux's own IP. Tailscale on Fedora with
+#      firewalld does NOT install its own iptables MASQUERADE rules
+#      (firewalld coexistence behaviour), so we own this explicitly.
+#
+# Skipped on pure-client nodes — keeps tailnet attack surface minimal there.
+- name: Firewall — add tailscale0 to firewalld trusted zone (exit/router only)
+  become: true
+  ansible.posix.firewalld:
+    zone: trusted
+    interface: tailscale0
+    permanent: true
+    immediate: true
+    state: enabled
+  when: tailscale_advertise_exit_node | bool or (tailscale_advertise_routes | length > 0)
+
+- name: Firewall — enable masquerade on egress zone (exit-node SNAT)
+  become: true
+  ansible.posix.firewalld:
+    zone: "{{ tailscale_zone }}"
+    masquerade: true
+    permanent: true
+    immediate: true
+    state: enabled
+  when: tailscale_advertise_exit_node | bool or (tailscale_advertise_routes | length > 0)
+
+# Fedora's filter_FORWARD chain ends with `reject with icmpx admin-prohibited`,
+# and the default firewalld policies don't allow new connections from the
+# trusted zone (where tailscale0 lives) into other zones (FedoraServer / public).
+# Without this policy, NEW outbound connections from tailnet peers through the
+# exit node are rejected — only conntrack-established return packets work.
+- name: Firewall — create tailscale-egress policy (trusted → ANY → ACCEPT)
+  become: true
+  ansible.builtin.shell: |
+    set -e
+    if ! firewall-cmd --permanent --get-policies | tr ' ' '\n' | grep -qx tailscale-egress; then
+      firewall-cmd --permanent --new-policy=tailscale-egress
+      firewall-cmd --permanent --policy=tailscale-egress --add-ingress-zone=trusted
+      firewall-cmd --permanent --policy=tailscale-egress --add-egress-zone=ANY
+      firewall-cmd --permanent --policy=tailscale-egress --set-target=ACCEPT
+      firewall-cmd --reload
+      echo CREATED
+    else
+      echo EXISTS
+    fi
+  register: tailscale_egress_policy
+  changed_when: tailscale_egress_policy.stdout | trim == 'CREATED'
+  when: tailscale_advertise_exit_node | bool or (tailscale_advertise_routes | length > 0)

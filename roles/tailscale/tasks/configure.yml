@@ -1,0 +1,76 @@
+---
+# Bring Tailscale up with the exact flag set the brief requires.
+# Guards re-auth: only invokes `tailscale up --authkey=...` on a fresh install.
+# On subsequent runs, uses `tailscale set` to correct drift idempotently.
+
+- name: Configure — read current tailscale backend state
+  become: true
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status_pre
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Configure — parse backend state
+  ansible.builtin.set_fact:
+    tailscale_already_up: >-
+      {{
+        (tailscale_status_pre.rc == 0)
+        and ((tailscale_status_pre.stdout | from_json).BackendState | default('') == 'Running')
+      }}
+
+# --login-server only goes on `up` (registration time); `tailscale set` does not
+# accept it. --reset is opt-in via tailscale_reset_on_first_run.
+- name: Configure — build up arg list (base)
+  ansible.builtin.set_fact:
+    tailscale_up_args:
+      - "--authkey={{ tailscale_authkey }}"
+      - "--hostname={{ tailscale_hostname }}"
+      - "--operator={{ tailscale_operator_user }}"
+      - "--accept-routes={{ tailscale_accept_routes | string | lower }}"
+      - "--accept-dns={{ tailscale_accept_dns | string | lower }}"
+      - "--advertise-exit-node={{ tailscale_advertise_exit_node | string | lower }}"
+      - "--advertise-routes={{ tailscale_advertise_routes | join(',') }}"
+      - "--ssh={{ tailscale_ssh | string | lower }}"
+      - "--shields-up={{ tailscale_shields_up | string | lower }}"
+  no_log: true
+
+- name: Configure — append --login-server when self-hosted coordinator is set
+  ansible.builtin.set_fact:
+    tailscale_up_args: "{{ tailscale_up_args + ['--login-server=' ~ tailscale_login_server] }}"
+  when: tailscale_login_server | length > 0
+
+- name: Configure — append --reset when explicitly requested
+  ansible.builtin.set_fact:
+    tailscale_up_args: "{{ tailscale_up_args + ['--reset'] }}"
+  when: tailscale_reset_on_first_run | bool
+
+- name: Configure — first-run tailscale up (authenticates with key)
+  become: true
+  ansible.builtin.command:
+    argv: "{{ ['tailscale', 'up'] + tailscale_up_args }}"
+  when: not tailscale_already_up
+  changed_when: true
+  no_log: true
+
+- name: Configure — drift-correct with tailscale set (idempotent)
+  become: true
+  ansible.builtin.command:
+    argv:
+      - tailscale
+      - set
+      - "--operator={{ tailscale_operator_user }}"
+      - "--accept-routes={{ tailscale_accept_routes | string | lower }}"
+      - "--accept-dns={{ tailscale_accept_dns | string | lower }}"
+      - "--advertise-exit-node={{ tailscale_advertise_exit_node | string | lower }}"
+      - "--advertise-routes={{ tailscale_advertise_routes | join(',') }}"
+      - "--ssh={{ tailscale_ssh | string | lower }}"
+      - "--shields-up={{ tailscale_shields_up | string | lower }}"
+      - "--hostname={{ tailscale_hostname }}"
+  register: tailscale_set_result
+  when: tailscale_already_up
+  changed_when: false  # `tailscale set` is silent on no-op; treat as non-changing
+  failed_when:
+    - tailscale_set_result.rc is defined
+    - tailscale_set_result.rc != 0

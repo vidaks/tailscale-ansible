@@ -1,0 +1,54 @@
+---
+# All tunables for the tailscale role. Safe, restrictive defaults.
+
+# UDP listen port. Tailscale's documented default is 41641.
+# Override in group_vars/all/vars.yml to use a non-obvious high port —
+# any value in 49152..65535 (IANA dynamic/private range) passes preflight.
+tailscale_listen_port: 41641
+
+# Operator user — the local account that may run `tailscale` CLI without sudo.
+tailscale_operator_user: "{{ ansible_user_id }}"
+
+# Routing / DNS / exit-node posture — deny by default.
+tailscale_accept_routes: false
+tailscale_accept_dns: false
+tailscale_advertise_exit_node: false
+tailscale_advertise_routes: []   # list of CIDRs; empty → do not advertise subnets
+
+# Block all inbound from tailnet, regardless of ACL. Default true is correct for
+# clients (laptops). Override to false in host_vars or group_vars on hosts that
+# must accept inbound — e.g. an SSH target reachable from other tailnet peers.
+# Note: shields-up overrides headscale ACLs; loosening the ACL alone is not
+# enough if shields-up is also true.
+tailscale_shields_up: true
+
+# Tailscale-level SSH is disabled; keep OpenSSH authoritative.
+tailscale_ssh: false
+
+# Hostname shown in the tailnet admin console. Defaults to the short inventory name.
+tailscale_hostname: "{{ inventory_hostname_short }}"
+
+# Firewalld zone. "" → auto-discover from the interface holding the default route.
+# Override (e.g. "FedoraServer") to pin.
+tailscale_firewalld_zone: ""
+
+# Auth key. Must be supplied by the encrypted vault.yml (see README) or
+# overridden via -e on the command line. Role fails preflight if still empty.
+tailscale_authkey: ""
+
+# Coordination server. Empty → use upstream Tailscale (login.tailscale.com).
+# Set to a self-hosted headscale URL (e.g. https://hs.example.com) to enrol
+# nodes against your own coordinator. Validated as https://… in preflight when
+# non-empty.
+tailscale_login_server: ""
+
+# Whether to pass --reset to `tailscale up` on first-run authentication.
+# --reset wipes any prior daemon state (advertised routes, exit-node settings,
+# previous tailnet membership). Useful for clean reinstalls; dangerous if the
+# node is already on a tailnet you care about. Off by default.
+tailscale_reset_on_first_run: false
+
+# Upstream package source. Fedora-specific; override for other distros.
+tailscale_repo_name: tailscale-stable
+tailscale_repo_baseurl: "https://pkgs.tailscale.com/stable/fedora/$basearch"
+tailscale_repo_gpgkey: "https://pkgs.tailscale.com/stable/fedora/repo.gpg"

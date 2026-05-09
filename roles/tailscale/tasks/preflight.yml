@@ -1,0 +1,57 @@
+---
+# Capture host state we must not disturb, and validate input shape.
+
+- name: Preflight — validate listen port is a valid UDP port
+  ansible.builtin.assert:
+    that:
+      - tailscale_listen_port is defined
+      - tailscale_listen_port | int >= 1024
+      - tailscale_listen_port | int <= 65535
+    fail_msg: >-
+      tailscale_listen_port must be an integer in 1024..65535 (privileged ports
+      below 1024 are rejected). IANA dynamic range 49152..65535 is recommended
+      for defense-in-depth. Current value: {{ tailscale_listen_port | default('<unset>') }}.
+
+- name: Preflight — validate auth key is set
+  ansible.builtin.assert:
+    that:
+      - tailscale_authkey is string
+      - tailscale_authkey | length > 0
+    fail_msg: >-
+      tailscale_authkey is empty. Ensure inventory/production/group_vars/all/vault.yml
+      group_vars/all/vault.yml defines tailscale_authkey and that ansible-vault can decrypt it.
+  no_log: true
+
+- name: Preflight — validate login server URL when set
+  ansible.builtin.assert:
+    that:
+      - tailscale_login_server is match('^https://[^/]+(/.*)?$')
+    fail_msg: >-
+      tailscale_login_server '{{ tailscale_login_server }}' must be an https:// URL.
+      Empty value is allowed (means use upstream Tailscale); set this to a self-hosted
+      headscale URL (e.g. https://hs.example.com) to enrol against your own coordinator.
+  when: tailscale_login_server | length > 0
+
+- name: Preflight — snapshot default route
+  ansible.builtin.command: ip -json route show default
+  register: tailscale_preflight_route
+  changed_when: false
+  check_mode: false
+
+- name: Preflight — record default route fact
+  ansible.builtin.set_fact:
+    tailscale_pre_default_route: "{{ tailscale_preflight_route.stdout | from_json }}"
+
+- name: Preflight — snapshot /etc/resolv.conf checksum
+  # follow: true is required on Fedora because /etc/resolv.conf is a symlink
+  # to /run/systemd/resolve/stub-resolv.conf — stat without follow returns
+  # symlink metadata only and no checksum is computed.
+  ansible.builtin.stat:
+    path: /etc/resolv.conf
+    follow: true
+  register: tailscale_preflight_resolv
+  check_mode: false
+
+- name: Preflight — record resolv.conf checksum fact
+  ansible.builtin.set_fact:
+    tailscale_pre_resolv_checksum: "{{ tailscale_preflight_resolv.stat.checksum | default('') }}"

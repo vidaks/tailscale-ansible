@@ -1,0 +1,39 @@
+---
+# Enable kernel IP forwarding so this host can act as a tailscale exit node
+# or subnet router. Only included from main.yml when the host advertises
+# exit-node or non-empty routes — keeps non-routing nodes unaffected.
+#
+# rp_filter is intentionally NOT touched. Fedora's default of 0 (no check)
+# is permissive enough for asymmetric paths through tailscale0; tightening
+# to "loose mode" (2) is unnecessary here and could affect unrelated flows.
+
+- name: Forwarding — set sysctl values for tailscale routing
+  become: true
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-tailscale.conf
+    sysctl_set: true
+    state: present
+    reload: true
+  loop:
+    - { name: net.ipv4.ip_forward, value: "1" }
+    - { name: net.ipv6.conf.all.forwarding, value: "1" }
+  loop_control:
+    label: "{{ item.name }}={{ item.value }}"
+
+- name: Forwarding — confirm IPv4 forwarding is live
+  become: true
+  ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+  register: tailscale_ipv4_fwd_check
+  changed_when: false
+  check_mode: false
+  failed_when: tailscale_ipv4_fwd_check.stdout | trim != "1"
+
+- name: Forwarding — confirm IPv6 forwarding is live
+  become: true
+  ansible.builtin.command: sysctl -n net.ipv6.conf.all.forwarding
+  register: tailscale_ipv6_fwd_check
+  changed_when: false
+  check_mode: false
+  failed_when: tailscale_ipv6_fwd_check.stdout | trim != "1"

@@ -1,0 +1,29 @@
+---
+- name: Preflight — snapshot network state and validate inputs
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [tailscale, preflight]
+
+- name: Install Tailscale from official upstream repo
+  ansible.builtin.import_tasks: install.yml
+  tags: [tailscale, install]
+
+- name: Pin listen port via systemd drop-in
+  ansible.builtin.import_tasks: systemd_override.yml
+  tags: [tailscale, configure]
+
+- name: Open Tailscale UDP port in firewalld
+  ansible.builtin.import_tasks: firewall.yml
+  tags: [tailscale, firewall]
+
+- name: Enable kernel forwarding when host acts as exit node or subnet router
+  ansible.builtin.import_tasks: forwarding.yml
+  when: tailscale_advertise_exit_node | bool or (tailscale_advertise_routes | length > 0)
+  tags: [tailscale, configure]
+
+- name: Bring Tailscale up with enforced flags
+  ansible.builtin.import_tasks: configure.yml
+  tags: [tailscale, configure]
+
+- name: Verify end state
+  ansible.builtin.import_tasks: verify.yml
+  tags: [tailscale, verify]

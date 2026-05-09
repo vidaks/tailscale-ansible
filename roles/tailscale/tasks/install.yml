@@ -1,0 +1,34 @@
+---
+# Install from Tailscale's official Fedora repo, not Fedora packages.
+
+- name: Install — add Tailscale GPG key
+  become: true
+  ansible.builtin.rpm_key:
+    key: "{{ tailscale_repo_gpgkey }}"
+    state: present
+
+- name: Install — add Tailscale stable repo
+  become: true
+  ansible.builtin.yum_repository:
+    name: "{{ tailscale_repo_name }}"
+    description: Tailscale stable
+    baseurl: "{{ tailscale_repo_baseurl }}"
+    gpgcheck: true
+    repo_gpgcheck: true
+    gpgkey: "{{ tailscale_repo_gpgkey }}"
+    enabled: true
+    state: present
+
+- name: Install — install tailscale package
+  become: true
+  ansible.builtin.dnf:
+    name: "{{ tailscale_package }}"
+    state: present
+
+- name: Install — enable and start tailscaled
+  become: true
+  ansible.builtin.systemd:
+    name: "{{ tailscale_service }}"
+    enabled: true
+    state: started
+    daemon_reload: true

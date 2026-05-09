@@ -1,0 +1,46 @@
+---
+# Read-only firewalld zone resolution. Sets `tailscale_zone`.
+# Used by both firewall.yml (before opening) and verify.yml (before querying).
+
+- name: Resolve zone — discover default-route interface
+  ansible.builtin.shell: >-
+    set -o pipefail && ip -json route show default | python3 -c
+    'import json,sys;r=json.load(sys.stdin);print(r[0]["dev"] if r else "")'
+  args:
+    executable: /bin/bash
+  register: tailscale_default_iface
+  changed_when: false
+  check_mode: false
+  when: tailscale_firewalld_zone | length == 0
+
+- name: Resolve zone — fail if default-route interface could not be determined
+  ansible.builtin.assert:
+    that:
+      - tailscale_default_iface.stdout | default('') | length > 0
+    fail_msg: >-
+      Could not determine the interface holding the default route.
+      Set tailscale_firewalld_zone explicitly to override.
+  when: tailscale_firewalld_zone | length == 0
+
+- name: Resolve zone — look up firewalld zone for that interface
+  become: true
+  ansible.builtin.command: firewall-cmd --get-zone-of-interface={{ tailscale_default_iface.stdout }}
+  register: tailscale_zone_lookup
+  changed_when: false
+  check_mode: false
+  when: tailscale_firewalld_zone | length == 0
+
+- name: Resolve zone — finalize (discovered or explicit)
+  ansible.builtin.set_fact:
+    tailscale_zone: >-
+      {{
+        tailscale_firewalld_zone
+        if (tailscale_firewalld_zone | length > 0)
+        else tailscale_zone_lookup.stdout
+      }}
+
+- name: Resolve zone — fail if empty
+  ansible.builtin.assert:
+    that:
+      - tailscale_zone | length > 0
+    fail_msg: "Resolved firewalld zone is empty; aborting."

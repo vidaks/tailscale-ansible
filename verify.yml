@@ -1,0 +1,18 @@
+---
+# Read-only verification. Must never change system state.
+# Safe to run standalone: `ansible-playbook verify.yml`.
+
+- name: Verify Tailscale posture
+  hosts: tailscale_nodes
+  gather_facts: true
+  become: false
+  tasks:
+    - name: Resolve firewalld zone (read-only)
+      ansible.builtin.import_role:
+        name: tailscale
+        tasks_from: resolve_zone.yml
+
+    - name: Run verify tasks
+      ansible.builtin.import_role:
+        name: tailscale
+        tasks_from: verify.yml
