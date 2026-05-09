@@ -37,9 +37,9 @@ tailscale_firewalld_zone: ""
 tailscale_authkey: ""
 
 # Coordination server. Empty → use upstream Tailscale (login.tailscale.com).
-# Set to a self-hosted headscale URL (e.g. https://hs.example.com) to enrol
-# nodes against your own coordinator. Validated as https://… in preflight when
-# non-empty.
+# Set to a self-hosted headscale URL (e.g. https://headscale.example.com) to
+# enrol nodes against your own coordinator. Validated as https://… in
+# preflight when non-empty.
 tailscale_login_server: ""
 
 # Whether to pass --reset to `tailscale up` on first-run authentication.

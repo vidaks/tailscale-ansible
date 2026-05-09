@@ -51,18 +51,20 @@
 # exit node are rejected — only conntrack-established return packets work.
 - name: Firewall — create tailscale-egress policy (trusted → ANY → ACCEPT)
   become: true
-  ansible.builtin.shell: |
-    set -e
-    if ! firewall-cmd --permanent --get-policies | tr ' ' '\n' | grep -qx tailscale-egress; then
-      firewall-cmd --permanent --new-policy=tailscale-egress
-      firewall-cmd --permanent --policy=tailscale-egress --add-ingress-zone=trusted
-      firewall-cmd --permanent --policy=tailscale-egress --add-egress-zone=ANY
-      firewall-cmd --permanent --policy=tailscale-egress --set-target=ACCEPT
-      firewall-cmd --reload
-      echo CREATED
-    else
-      echo EXISTS
-    fi
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      if ! firewall-cmd --permanent --get-policies | tr ' ' '\n' | grep -qx tailscale-egress; then
+        firewall-cmd --permanent --new-policy=tailscale-egress
+        firewall-cmd --permanent --policy=tailscale-egress --add-ingress-zone=trusted
+        firewall-cmd --permanent --policy=tailscale-egress --add-egress-zone=ANY
+        firewall-cmd --permanent --policy=tailscale-egress --set-target=ACCEPT
+        firewall-cmd --reload
+        echo CREATED
+      else
+        echo EXISTS
+      fi
+    executable: /bin/bash
   register: tailscale_egress_policy
   changed_when: tailscale_egress_policy.stdout | trim == 'CREATED'
   when: tailscale_advertise_exit_node | bool or (tailscale_advertise_routes | length > 0)

@@ -29,7 +29,8 @@
     fail_msg: >-
       tailscale_login_server '{{ tailscale_login_server }}' must be an https:// URL.
       Empty value is allowed (means use upstream Tailscale); set this to a self-hosted
-      headscale URL (e.g. https://hs.example.com) to enrol against your own coordinator.
+      headscale URL (e.g. https://headscale.example.com) to enrol against your own
+      coordinator.
   when: tailscale_login_server | length > 0
 
 - name: Preflight — snapshot default route
