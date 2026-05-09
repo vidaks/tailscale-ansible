@@ -49,21 +49,33 @@
 # trusted zone (where tailscale0 lives) into other zones (FedoraServer / public).
 # Without this policy, NEW outbound connections from tailnet peers through the
 # exit node are rejected — only conntrack-established return packets work.
+# Apply policy in BOTH runtime and permanent without firewall-cmd --reload.
+# Reload re-reads permanent config and silently drops any runtime-only zone
+# state — most importantly, the podman bridge sources (10.88.0.0/16,
+# 10.89.0.0/24) that netavark adds at container start. Losing those breaks
+# inter-container DNS via aardvark-dns and brings down anything that depends
+# on it (e.g. authelia ↔ authelia-redis).
 - name: Firewall — create tailscale-egress policy (trusted → ANY → ACCEPT)
   become: true
   ansible.builtin.shell:
     cmd: |
       set -euo pipefail
+      created=0
       if ! firewall-cmd --permanent --get-policies | tr ' ' '\n' | grep -qx tailscale-egress; then
         firewall-cmd --permanent --new-policy=tailscale-egress
         firewall-cmd --permanent --policy=tailscale-egress --add-ingress-zone=trusted
         firewall-cmd --permanent --policy=tailscale-egress --add-egress-zone=ANY
         firewall-cmd --permanent --policy=tailscale-egress --set-target=ACCEPT
-        firewall-cmd --reload
-        echo CREATED
-      else
-        echo EXISTS
+        created=1
       fi
+      if ! firewall-cmd --get-policies | tr ' ' '\n' | grep -qx tailscale-egress; then
+        firewall-cmd --new-policy=tailscale-egress
+        firewall-cmd --policy=tailscale-egress --add-ingress-zone=trusted
+        firewall-cmd --policy=tailscale-egress --add-egress-zone=ANY
+        firewall-cmd --policy=tailscale-egress --set-target=ACCEPT
+        created=1
+      fi
+      if [[ $created -eq 1 ]]; then echo CREATED; else echo EXISTS; fi
     executable: /bin/bash
   register: tailscale_egress_policy
   changed_when: tailscale_egress_policy.stdout | trim == 'CREATED'
