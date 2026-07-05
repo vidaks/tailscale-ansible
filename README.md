@@ -277,6 +277,24 @@ ansible-vault rekey group_vars/all/vault.yml
 # Update .vault_pass with the new passphrase.
 ```
 
+## Backup and disaster recovery
+
+Tracked content lives on the private remote (`vidaks/tailscale-ansible`, since
+2026-07-05; history scrubbed of personal data before first publish — keep real
+domains/IPs in `group_vars`, placeholders in tracked files). The gitignored
+files are the unrecoverable part: `group_vars/all/{vars,vault}.yml`,
+`inventory.ini`, and `CLAUDE.md` exist only on the host and in the plexarr
+stack's nightly gitignored-essentials bundle
+(`/mnt/data/backups/system/homelab-gitignored_<ts>.tar.gz`, 0600 root, newest
+7 kept). `.vault_pass` is in neither — the vault password lives only in the
+operator's password manager.
+
+Restore: clone the private remote into `~/source/git/tailscale`, untar the
+bundle over it, recreate `.vault_pass` from the password manager. Apply this
+repo **after** the headscale repo on a cold rebuild — the client needs
+headscale serving to join (`plexarr/docs/disaster-recovery.md` §6 has the full
+ordering).
+
 ## Client onboarding
 
 Install the Tailscale client on macOS/iOS/Android/Windows/Linux and sign in
