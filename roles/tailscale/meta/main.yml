@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   role_name: tailscale
-  author: homelab
+  author: vidaks
   description: >-
     Install and configure Tailscale on Fedora from the official upstream repo,
     without modifying system DNS, routing, or existing firewall rules.

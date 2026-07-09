@@ -1,9 +1,15 @@
 # tailscale-ansible
 
-An Ansible project that installs and configures [Tailscale](https://tailscale.com/)
-on Fedora hosts with a strict security posture: no DNS takeover, no default-route
-changes, no peer-advertised routes, no exit-node advertisement, and a single
-custom UDP port opened in the discovered firewalld zone.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/vidaks/tailscale-ansible/actions/workflows/ci.yml/badge.svg)](https://github.com/vidaks/tailscale-ansible/actions/workflows/ci.yml)
+[![ansible-core](https://img.shields.io/badge/ansible--core-2.15%2B-blue.svg)](https://docs.ansible.com/)
+
+**An Ansible role that installs and configures [Tailscale](https://tailscale.com/) on
+Fedora with a deny-by-default security posture.** No DNS takeover, no default-route
+changes, shields up, a single scoped firewalld change — and every loosening is an
+explicit per-host opt-in. Works against Tailscale's hosted control plane or a
+self-hosted [Headscale](https://headscale.net/) coordinator (see the companion
+[headscale-ansible](https://github.com/vidaks/headscale-ansible)).
 
 The project ships with a single role (`tailscale`) and is structured to grow —
 adding further roles to the same repository follows the conventions described
@@ -11,30 +17,36 @@ below.
 
 ## Features
 
-- **Upstream packaging.** Installs from Tailscale's official Fedora repository,
-  not distribution packages — version matches Tailscale's published stable track.
+- **Upstream packaging.** Installs from Tailscale's signed Fedora repository, not
+  distribution packages; the GPG key is verified for both metadata and packages
+  (`gpgcheck=1`, `repo_gpgcheck=1`).
 - **No DNS side-effects.** `--accept-dns=false`; `/etc/resolv.conf` checksum is
   snapshotted pre-apply and asserted unchanged post-apply.
 - **No routing side-effects.** `--accept-routes=false`; the host default route
   is snapshotted pre-apply and asserted unchanged post-apply. Any drift fails
   the play with a before/after diff.
-- **No exit-node role.** `--advertise-exit-node=false` and no subnet advertising.
 - **Deny-by-default inbound.** `--shields-up`; tailnet peers cannot reach the
   host until explicitly allowed.
+- **Exit node / subnet router as an explicit opt-in.** Advertising is off by
+  default. Opting in also configures what routing actually needs, declared in the
+  role rather than left to chance: kernel forwarding sysctls, `tailscale0` in the
+  firewalld `trusted` zone, masquerade on the egress zone, and a
+  trusted→ANY ACCEPT policy (Fedora's FORWARD chain otherwise rejects NEW
+  connections from the trusted zone).
+- **Self-hosted coordinator support.** Set `tailscale_login_server` to enrol
+  against a Headscale instance instead of `login.tailscale.com`.
+- **Scoped firewall changes, no reloads.** Exactly one UDP port is opened, in the
+  firewalld zone that actually holds the default-route interface — discovered at
+  runtime, never assumed. The role never runs `firewall-cmd --reload`: a reload
+  silently drops runtime-only state such as podman/netavark's container-subnet
+  sources, and that breakage looks nothing like its cause.
+- **Vaulted credentials.** The auth key comes from an `ansible-vault` encrypted
+  file; every task that touches it sets `no_log`.
 - **Rootless CLI.** `--operator=<user>` lets a local user run `tailscale` without
   sudo for status/diagnostics.
-- **Custom listen port.** Default is Tailscale's documented `41641`; override to
-  any valid UDP port (a non-obvious high port in the IANA dynamic range,
-  `49152..65535`, is recommended).
-- **Scoped firewall changes.** Exactly one port is opened, in the firewalld
-  zone that actually holds the default-route interface — discovered at runtime,
-  never assumed.
-- **Vaulted credentials.** Auth key is read from an `ansible-vault` encrypted
-  file; the plaintext never enters the repository or the process arguments
-  of any task that logs.
 - **Idempotent.** A clean second apply reports zero changes. `tailscale up`
-  runs only when the backend is not already in the `Running` state; otherwise
-  `tailscale set` reconciles any configuration drift.
+  runs only when the backend is not already `Running`; otherwise
+  `tailscale set` reconciles configuration drift.
 - **Standalone verification.** A read-only `verify.yml` playbook asserts the
   posture at any time without modifying state.
 
@@ -87,26 +99,33 @@ EOF
 
 For a local-only setup, use `ansible_connection=local`.
 
+`inventory.ini`, `group_vars/`, and `host_vars/` are gitignored. Real hostnames,
+domains, and IPs live only there — tracked files carry placeholders.
+
 ### 4. (Optional) Override role defaults
 
-Only required if a default does not suit your environment. The typical override
-is the UDP listen port:
+Only required if a default does not suit your environment. Typical overrides are
+the UDP listen port and, for Headscale users, the coordinator URL:
 
 ```bash
 mkdir -p group_vars/all
 cat > group_vars/all/vars.yml <<'EOF'
 ---
 tailscale_listen_port: 41641   # pick any valid UDP port
+# tailscale_login_server: "https://headscale.example.com"
 EOF
 ```
 
 See [Role variables](#role-variables) for the full list.
 
-### 5. Generate a Tailscale auth key
+### 5. Generate an auth key
 
-Create a pre-authorized, non-reusable, non-ephemeral key in the
-[Tailscale admin console](https://login.tailscale.com/admin/settings/keys).
-Use the shortest practical expiration (90 days maximum is recommended).
+Hosted Tailscale: create a pre-authorized, non-reusable, non-ephemeral key in the
+[admin console](https://login.tailscale.com/admin/settings/keys). Use the shortest
+practical expiration.
+
+Headscale: mint a pre-auth key on the coordinator
+(`headscale preauthkeys create --user <id> --expiration 24h`).
 
 ### 6. Encrypt the auth key
 
@@ -124,9 +143,9 @@ tailscale_authkey: tskey-auth-XXXXXXXXXXXXXXXXXXXXXXXXXX
 
 ```bash
 ansible-playbook site.yml --check --diff    # dry run
-ansible-playbook site.yml                    # apply
-ansible-playbook verify.yml                  # read-only verification
-ansible-playbook site.yml                    # must report changed=0
+ansible-playbook site.yml                   # apply
+ansible-playbook verify.yml                 # read-only verification
+ansible-playbook site.yml                   # must report changed=0
 ```
 
 ## Role variables
@@ -137,25 +156,27 @@ Supplied via the encrypted vault (`group_vars/all/vault.yml` by convention).
 
 | Variable            | Purpose                                         |
 | ------------------- | ----------------------------------------------- |
-| `tailscale_authkey` | Pre-authorized auth key from the admin console. |
+| `tailscale_authkey` | Pre-authorized auth key from the admin console or Headscale. |
 
 ### Defaults
 
-Defined in `roles/tailscale/defaults/main.yml`. Override in
+Defined and documented in `roles/tailscale/defaults/main.yml`. Override in
 `group_vars/all/vars.yml` or per-host `host_vars/<hostname>.yml`.
 
 | Variable                         | Default                              | Description                                                                                          |
 | -------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
 | `tailscale_listen_port`          | `41641`                              | UDP port. Privileged ports below 1024 are rejected; IANA dynamic range 49152–65535 is recommended for defense-in-depth. |
+| `tailscale_login_server`         | `""`                                 | Coordination server. Empty uses hosted Tailscale; set an `https://` Headscale URL to self-host.       |
 | `tailscale_operator_user`        | `{{ ansible_user_id }}`              | Local user permitted to run `tailscale` CLI without sudo.                                            |
 | `tailscale_hostname`             | `{{ inventory_hostname_short }}`     | Device name displayed in the admin console.                                                          |
 | `tailscale_firewalld_zone`       | `""`                                 | Empty string triggers auto-discovery based on the interface holding the default route.               |
 | `tailscale_accept_routes`        | `false`                              | Refuse to install subnet routes advertised by peers.                                                 |
 | `tailscale_accept_dns`           | `false`                              | Never modify the host's DNS configuration.                                                           |
-| `tailscale_advertise_exit_node`  | `false`                              | Do not advertise this node as an exit node.                                                          |
-| `tailscale_advertise_routes`     | `[]`                                 | Subnet CIDRs to advertise. Empty list disables advertising.                                          |
+| `tailscale_advertise_exit_node`  | `false`                              | Advertise this node as an exit node. Enables forwarding + firewalld routing pieces.                  |
+| `tailscale_advertise_routes`     | `[]`                                 | Subnet CIDRs to advertise. Non-empty enables the same routing pieces.                                |
 | `tailscale_ssh`                  | `false`                              | Disable Tailscale SSH; OpenSSH remains the only SSH implementation on the host.                      |
-| `tailscale_shields_up`           | `true`                               | Block all inbound connections from the tailnet until explicitly allowed.                             |
+| `tailscale_shields_up`           | `true`                               | Block all inbound connections from the tailnet until explicitly allowed. Overrides coordinator ACLs. |
+| `tailscale_reset_on_first_run`   | `false`                              | Pass `--reset` to the first `tailscale up`. Wipes prior daemon state — for clean reinstalls only.    |
 | `tailscale_repo_name`            | `tailscale-stable`                   | DNF repository name.                                                                                 |
 | `tailscale_repo_baseurl`         | `https://pkgs.tailscale.com/stable/fedora/$basearch` | Upstream repository base URL.                                                        |
 | `tailscale_repo_gpgkey`          | `https://pkgs.tailscale.com/stable/fedora/repo.gpg`  | GPG key URL used for both `gpgcheck` and `repo_gpgcheck`.                            |
@@ -200,35 +221,6 @@ With overrides at the play level:
 ansible-playbook verify.yml
 ```
 
-## Project layout
-
-```
-ansible.cfg                      # inventory path, roles_path, vault_password_file
-requirements.yml                 # Galaxy collection dependencies
-site.yml                         # apply playbook
-verify.yml                       # read-only verification
-roles/tailscale/
-  defaults/main.yml              # all tunables
-  vars/main.yml                  # internal constants
-  tasks/
-    main.yml                     # orchestration
-    preflight.yml                # snapshot state, validate inputs
-    install.yml                  # repo, GPG key, package, service
-    systemd_override.yml         # pin listen port via drop-in
-    resolve_zone.yml             # read-only firewalld zone discovery
-    firewall.yml                 # open UDP port in resolved zone
-    configure.yml                # tailscale up / tailscale set
-    verify.yml                   # post-apply assertions
-  handlers/main.yml              # restart tailscaled
-  meta/main.yml                  # Galaxy metadata
-inventory.ini                    # gitignored — environment-specific
-group_vars/all/                  # gitignored — environment-specific
-  vars.yml                       # plaintext overrides
-  vault.yml                      # ansible-vault encrypted secrets
-host_vars/                       # gitignored — optional per-host overrides
-.vault_pass                      # gitignored — vault passphrase
-```
-
 ## Rollback
 
 Disconnect from the tailnet without uninstalling:
@@ -256,14 +248,25 @@ PORT=<configured tailscale_listen_port>
 sudo systemctl disable --now tailscaled
 sudo dnf remove -y tailscale
 sudo firewall-cmd --zone="$ZONE" --remove-port="$PORT/udp" --permanent
-sudo firewall-cmd --reload
+sudo firewall-cmd --zone="$ZONE" --remove-port="$PORT/udp"
 sudo rm -f /etc/yum.repos.d/tailscale-stable.repo
 sudo rm -rf /etc/systemd/system/tailscaled.service.d
 ```
 
+On an exit-node/router host, also remove the opt-in routing pieces:
+
+```bash
+sudo firewall-cmd --zone=trusted --remove-interface=tailscale0 --permanent
+sudo firewall-cmd --zone=trusted --remove-interface=tailscale0
+sudo firewall-cmd --zone="$ZONE" --remove-masquerade --permanent
+sudo firewall-cmd --zone="$ZONE" --remove-masquerade
+sudo firewall-cmd --permanent --delete-policy=tailscale-egress
+sudo rm -f /etc/sysctl.d/99-tailscale.conf
+```
+
 ## Auth key rotation
 
-1. Expire the current key in the admin console.
+1. Expire the current key in the admin console (or `headscale preauthkeys expire`).
 2. Generate a replacement pre-authorized key with the same tags.
 3. `ansible-vault edit group_vars/all/vault.yml` and update `tailscale_authkey`.
 4. On the managed node: `sudo tailscale logout` to force re-authentication.
@@ -277,23 +280,14 @@ ansible-vault rekey group_vars/all/vault.yml
 # Update .vault_pass with the new passphrase.
 ```
 
-## Backup and disaster recovery
+## State and backups
 
-Tracked content lives on the private remote (`vidaks/tailscale-ansible`, since
-2026-07-05; history scrubbed of personal data before first publish — keep real
-domains/IPs in `group_vars`, placeholders in tracked files). The gitignored
-files are the unrecoverable part: `group_vars/all/{vars,vault}.yml`,
-`inventory.ini`, and `CLAUDE.md` exist only on the host and in the plexarr
-stack's nightly gitignored-essentials bundle
-(`/mnt/data/backups/system/homelab-gitignored_<ts>.tar.gz`, 0600 root, newest
-7 kept). `.vault_pass` is in neither — the vault password lives only in the
-operator's password manager.
-
-Restore: clone the private remote into `~/source/git/tailscale`, untar the
-bundle over it, recreate `.vault_pass` from the password manager. Apply this
-repo **after** the headscale repo on a cold rebuild — the client needs
-headscale serving to join (`plexarr/docs/disaster-recovery.md` §6 has the full
-ordering).
+The tracked repo is reproducible. The gitignored files are not:
+`group_vars/all/{vars,vault}.yml`, `inventory.ini`, `host_vars/`, and
+`.vault_pass`. Back them up outside git. Keep `.vault_pass` only in a password
+manager — a backup that bundles the vault with its password defeats the
+encryption. The node's tailnet identity (`/var/lib/tailscale/`) is re-creatable:
+re-authenticate with a fresh pre-auth key.
 
 ## Client onboarding
 
@@ -323,34 +317,43 @@ the configured port or uses symmetric NAT.
 | `/etc/resolv.conf changed`                            | Something modified DNS despite `--accept-dns=false`. Check `systemctl status systemd-resolved` and `resolvectl status`.                          |
 | Second `site.yml` run reports `changed > 0`           | A non-idempotent task fired. Most likely `tailscale up` ran twice; verify `tailscale_already_up` was evaluated correctly (see `configure.yml`). |
 | `tailscaled` is not bound to the configured UDP port  | The systemd drop-in was not loaded. `sudo systemctl daemon-reload && sudo systemctl restart tailscaled`.                                         |
+| Peers cannot open NEW connections through the exit node | The `tailscale-egress` policy is missing. Fedora's FORWARD chain rejects new trusted→other-zone connections; re-apply with exit-node advertising enabled. |
 
 ## Security posture
 
 - **Secrets management.** Auth keys and other sensitive values are stored only
-  in `ansible-vault` encrypted files. `.vault_pass` is gitignored.
+  in `ansible-vault` encrypted files. `.vault_pass` is gitignored. Tasks that
+  handle the key set `no_log: true`.
 - **Privilege escalation.** The play does not set `become` globally; it is
   enabled per-task, only on the subset of tasks requiring root.
-- **Firewall changes.** Exactly one UDP port is opened, using the
-  `ansible.posix.firewalld` module. The zone is discovered at runtime.
+- **Firewall changes.** One UDP port, opened with `ansible.posix.firewalld` in a
+  zone discovered at runtime. The exit-node routing pieces apply only when
+  advertising is enabled. Never `firewall-cmd --reload`.
 - **System integrity checks.** The default route and `/etc/resolv.conf` are
   snapshotted before apply and verified unchanged after apply.
 - **Upstream packaging.** The Tailscale package is installed from the vendor's
   signed Fedora repository; the GPG key is verified on both metadata and
-  package signatures (`gpgcheck=1`, `repo_gpgcheck=1`).
+  package signatures.
 
 ## Development
 
 ### Linting
 
-The project targets the `production` profile of [ansible-lint](https://ansible.readthedocs.io/projects/lint/).
-Because some distributions ship an `ansible-core` older than what recent
-`ansible-lint` releases require under current Python versions, a project-local
-virtualenv is the most reliable invocation:
+CI gates on the `production` profile of
+[ansible-lint](https://ansible.readthedocs.io/projects/lint/) plus playbook syntax
+checks. Locally:
+
+```bash
+ansible-lint
+```
+
+If your distribution's `ansible-core` is older than what recent `ansible-lint`
+releases require, use a project-local virtualenv:
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install --upgrade pip
-.venv/bin/pip install 'ansible-core>=2.20' 'ansible-lint>=25'
+.venv/bin/pip install 'ansible-core>=2.15' 'ansible-lint>=25'
 .venv/bin/ansible-lint
 ```
 
@@ -373,6 +376,42 @@ Deploys continue to use the system `ansible-playbook`; the venv is for lint only
 - Check mode (`--check`) is supported; read-only facts that must run in check
   mode set `check_mode: false` explicitly.
 
+## Project layout
+
+```
+ansible.cfg                      # inventory path, roles_path, vault_password_file
+requirements.yml                 # Galaxy collection dependencies
+site.yml                         # apply playbook
+verify.yml                       # read-only verification
+roles/tailscale/
+  defaults/main.yml              # all tunables, fully commented — the reference
+  vars/main.yml                  # internal constants
+  tasks/
+    main.yml                     # orchestration
+    preflight.yml                # snapshot state, validate inputs
+    install.yml                  # repo, GPG key, package, service
+    systemd_override.yml         # pin listen port via drop-in
+    resolve_zone.yml             # read-only firewalld zone discovery
+    firewall.yml                 # open UDP port; exit-node routing pieces
+    forwarding.yml               # kernel forwarding sysctls (exit/router only)
+    configure.yml                # tailscale up / tailscale set
+    verify.yml                   # post-apply assertions
+  handlers/main.yml              # restart tailscaled
+  meta/main.yml                  # Galaxy metadata
+inventory.ini                    # gitignored — environment-specific
+group_vars/all/                  # gitignored — environment-specific
+  vars.yml                       # plaintext overrides
+  vault.yml                      # ansible-vault encrypted secrets
+host_vars/                       # gitignored — optional per-host overrides
+.vault_pass                      # gitignored — vault passphrase
+```
+
+## Contributing
+
+Issues and PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). This is a personal project maintained on a
+best-effort basis. Security reports: [SECURITY.md](SECURITY.md).
+
 ## License
 
-MIT. See role metadata in `roles/tailscale/meta/main.yml`.
+[MIT](LICENSE).

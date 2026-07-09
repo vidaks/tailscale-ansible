@@ -18,8 +18,8 @@
 # Two firewalld pieces:
 #   1. tailscale0 in the 'trusted' zone — allows the FORWARD chain to accept
 #      traffic from tailnet peers.
-#   2. masquerade enabled on the egress zone — rewrites Mac→internet packet
-#      src from the peer's CGNAT IP to tux's own IP. Tailscale on Fedora with
+#   2. masquerade enabled on the egress zone — rewrites peer→internet packet
+#      src from the peer's CGNAT IP to the host's own IP. Tailscale on Fedora with
 #      firewalld does NOT install its own iptables MASQUERADE rules
 #      (firewalld coexistence behaviour), so we own this explicitly.
 #
