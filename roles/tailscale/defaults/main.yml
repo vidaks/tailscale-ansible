@@ -1,54 +1,46 @@
 ---
-# All tunables for the tailscale role. Safe, restrictive defaults.
+# Tunables for the tailscale role with secure defaults.
 
-# UDP listen port. Tailscale's documented default is 41641.
-# Override in group_vars/all/vars.yml to use a non-obvious high port —
-# any value in 49152..65535 (IANA dynamic/private range) passes preflight.
+# UDP listen port. Tailscale default is 41641.
+# Override in group_vars/all/vars.yml with any port in the 49152..65535 range.
 tailscale_listen_port: 41641
 
-# Operator user — the local account that may run `tailscale` CLI without sudo.
+# Operator user: local account permitted to run the tailscale CLI without sudo.
 tailscale_operator_user: "{{ ansible_user_id }}"
 
-# Routing / DNS / exit-node posture — deny by default.
+# Routing, DNS, and exit-node posture (deny by default).
 tailscale_accept_routes: false
 tailscale_accept_dns: false
 tailscale_advertise_exit_node: false
-tailscale_advertise_routes: []   # list of CIDRs; empty → do not advertise subnets
+tailscale_advertise_routes: []   # List of CIDRs. Empty list advertises no subnets.
 
-# Block all inbound from tailnet, regardless of ACL. Default true is correct for
-# clients (laptops). Override to false in host_vars or group_vars on hosts that
-# must accept inbound — e.g. an SSH target reachable from other tailnet peers.
-# Note: shields-up overrides headscale ACLs; loosening the ACL alone is not
-# enough if shields-up is also true.
+# Block all inbound traffic from the tailnet regardless of coordinator ACLs.
+# Set to false for hosts that must receive inbound peer traffic (such as SSH servers).
 tailscale_shields_up: true
 
-# Tailscale-level SSH is disabled; keep OpenSSH authoritative.
+# Tailscale SSH is disabled; OpenSSH remains authoritative.
 tailscale_ssh: false
 
-# Hostname shown in the tailnet admin console. Defaults to the short inventory name.
+# Hostname displayed in the tailnet admin console.
 tailscale_hostname: "{{ inventory_hostname_short }}"
 
-# Firewalld zone. "" → auto-discover from the interface holding the default route.
-# Override (e.g. "FedoraServer") to pin.
+# Firewalld zone. Empty string triggers auto-discovery from the default route interface.
+# Set explicitly (for example "FedoraServer") to pin a specific zone.
 tailscale_firewalld_zone: ""
 
-# Auth key. Must be supplied by the encrypted vault.yml (see README) or
-# overridden via -e on the command line. Role fails preflight if still empty.
+# Tailscale pre-authorized authentication key.
+# Supply via group_vars/all/vault.yml or pass via -e on the command line.
 tailscale_authkey: ""
 
-# Coordination server. Empty → use upstream Tailscale (login.tailscale.com).
-# Set to a self-hosted headscale URL (e.g. https://headscale.example.com) to
-# enrol nodes against your own coordinator. Validated as https://… in
-# preflight when non-empty.
+# Coordination server URL. Empty string defaults to official Tailscale servers.
+# Set to a self-hosted URL (for example https://headscale.example.com) to join Headscale.
 tailscale_login_server: ""
 
-# Whether to pass --reset to `tailscale up` on first-run authentication.
-# --reset wipes any prior daemon state (advertised routes, exit-node settings,
-# previous tailnet membership). Useful for clean reinstalls; dangerous if the
-# node is already on a tailnet you care about. Off by default.
+# Pass --reset to `tailscale up` during initial authentication.
+# Resets prior daemon state such as advertised routes and tailnet membership.
 tailscale_reset_on_first_run: false
 
-# Upstream package source. Fedora-specific; override for other distros.
+# Upstream package repository settings.
 tailscale_repo_name: tailscale-stable
 tailscale_repo_baseurl: "https://pkgs.tailscale.com/stable/fedora/$basearch"
 tailscale_repo_gpgkey: "https://pkgs.tailscale.com/stable/fedora/repo.gpg"
