@@ -1,46 +1,37 @@
 ---
-# Tunables for the tailscale role with secure defaults.
-
-# UDP listen port. Tailscale default is 41641.
-# Override in group_vars/all/vars.yml with any port in the 49152..65535 range.
+# UDP. Tailscale's default; a port in 49152..65535 is recommended.
 tailscale_listen_port: 41641
 
-# Operator user: local account permitted to run the tailscale CLI without sudo.
+# Local account that may run the tailscale CLI without sudo.
 tailscale_operator_user: "{{ ansible_user_id }}"
 
-# Routing, DNS, and exit-node posture (deny by default).
 tailscale_accept_routes: false
 tailscale_accept_dns: false
 tailscale_advertise_exit_node: false
-tailscale_advertise_routes: []   # List of CIDRs. Empty list advertises no subnets.
+tailscale_advertise_routes: []   # CIDRs
 
-# Block all inbound traffic from the tailnet regardless of coordinator ACLs.
-# Set to false for hosts that must receive inbound peer traffic (such as SSH servers).
+# Blocks all inbound tailnet traffic, whatever the coordinator ACL allows. Set to false on a
+# host that must accept connections from peers, such as an SSH server.
 tailscale_shields_up: true
 
-# Tailscale SSH is disabled; OpenSSH remains authoritative.
+# OpenSSH manages access to the host.
 tailscale_ssh: false
 
-# Hostname displayed in the tailnet admin console.
 tailscale_hostname: "{{ inventory_hostname_short }}"
 
-# Firewalld zone. Empty string triggers auto-discovery from the default route interface.
-# Set explicitly (for example "FedoraServer") to pin a specific zone.
+# Empty: use the zone of the default-route interface.
 tailscale_firewalld_zone: ""
 
-# Tailscale pre-authorized authentication key.
-# Supply via group_vars/all/vault.yml or pass via -e on the command line.
+# Required. Keep it in group_vars/all/vault.yml. A value passed with -e is visible in the
+# process list.
 tailscale_authkey: ""
 
-# Coordination server URL. Empty string defaults to official Tailscale servers.
-# Set to a self-hosted URL (for example https://headscale.example.com) to join Headscale.
+# Empty: hosted Tailscale. Set an https:// URL to join a Headscale server.
 tailscale_login_server: ""
 
-# Pass --reset to `tailscale up` during initial authentication.
-# Resets prior daemon state such as advertised routes and tailnet membership.
+# Adds --reset to the first `tailscale up`, which clears earlier daemon settings.
 tailscale_reset_on_first_run: false
 
-# Upstream package repository settings.
 tailscale_repo_name: tailscale-stable
 tailscale_repo_baseurl: "https://pkgs.tailscale.com/stable/fedora/$basearch"
 tailscale_repo_gpgkey: "https://pkgs.tailscale.com/stable/fedora/repo.gpg"

@@ -11,19 +11,9 @@
     immediate: true
     state: enabled
 
-# When this host advertises an exit node or subnet routes, packets arrive on
-# tailscale0 and need to be FORWARDed to the egress interface, then
-# source-NATed to the host's egress IP so internet replies can return.
-#
-# Two firewalld pieces:
-#   1. tailscale0 in the 'trusted' zone — allows the FORWARD chain to accept
-#      traffic from tailnet peers.
-#   2. masquerade enabled on the egress zone — rewrites peer→internet packet
-#      src from the peer's CGNAT IP to the host's own IP. Tailscale on Fedora with
-#      firewalld does NOT install its own iptables MASQUERADE rules
-#      (firewalld coexistence behaviour), so we own this explicitly.
-#
-# Skipped on pure-client nodes — keeps tailnet attack surface minimal there.
+# An exit node or subnet router forwards peer traffic from tailscale0 to the egress
+# interface. The trusted zone accepts the traffic. Masquerade replaces the peer's tailnet
+# address with the host's address, so that replies come back. A plain client gets neither.
 - name: Firewall — add tailscale0 to firewalld trusted zone (exit/router only)
   become: true
   ansible.posix.firewalld:
@@ -44,17 +34,9 @@
     state: enabled
   when: tailscale_advertise_exit_node | bool or (tailscale_advertise_routes | length > 0)
 
-# Fedora's filter_FORWARD chain ends with `reject with icmpx admin-prohibited`,
-# and the default firewalld policies don't allow new connections from the
-# trusted zone (where tailscale0 lives) into other zones (FedoraServer / public).
-# Without this policy, NEW outbound connections from tailnet peers through the
-# exit node are rejected — only conntrack-established return packets work.
-# Apply policy in BOTH runtime and permanent without firewall-cmd --reload.
-# Reload re-reads permanent config and silently drops any runtime-only zone
-# state — most importantly, the podman bridge sources (10.88.0.0/16,
-# 10.89.0.0/24) that netavark adds at container start. Losing those breaks
-# inter-container DNS via aardvark-dns and brings down anything that depends
-# on it (e.g. authelia ↔ authelia-redis).
+# Without this policy, new connections from the trusted zone to other zones are rejected.
+# Never run `firewall-cmd --reload` here: it drops the runtime-only zone sources that
+# netavark adds for the podman bridges, and DNS between the containers stops working.
 - name: Firewall — create tailscale-egress policy (trusted → ANY → ACCEPT)
   become: true
   ansible.builtin.shell:

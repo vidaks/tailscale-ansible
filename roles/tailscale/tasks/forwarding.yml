@@ -1,11 +1,6 @@
 ---
-# Enable kernel IP forwarding so this host can act as a tailscale exit node
-# or subnet router. Only included from main.yml when the host advertises
-# exit-node or non-empty routes — keeps non-routing nodes unaffected.
-#
-# rp_filter is intentionally NOT touched. Fedora's default of 0 (no check)
-# is permissive enough for asymmetric paths through tailscale0; tightening
-# to "loose mode" (2) is unnecessary here and could affect unrelated flows.
+# rp_filter stays untouched: Fedora's default for interfaces (2, loose) already accepts
+# asymmetric paths through tailscale0.
 
 - name: Forwarding — set sysctl values for tailscale routing
   become: true

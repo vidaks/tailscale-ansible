@@ -4,38 +4,23 @@
 [![CI](https://github.com/vidaks/tailscale-ansible/actions/workflows/ci.yml/badge.svg)](https://github.com/vidaks/tailscale-ansible/actions/workflows/ci.yml)
 [![ansible-core](https://img.shields.io/badge/ansible--core-2.15%2B-blue.svg)](https://docs.ansible.com/)
 
-An Ansible role that installs and configures [Tailscale](https://tailscale.com/) on Fedora using restrictive, deny-by-default settings. It prevents automatic DNS overrides, avoids route hijacking, enables shields-up inbound blocking, and confines firewall changes to a single verified port. All routing and network adjustments require explicit per-host configuration.
-
-This role works with Tailscale's hosted control plane or a self-hosted [Headscale](https://headscale.net/) coordination server (such as [headscale-ansible](https://github.com/vidaks/headscale-ansible)).
+An Ansible role that installs and configures [Tailscale](https://tailscale.com/) on Fedora with deny-by-default settings. It works with Tailscale's hosted control plane or a self-hosted [Headscale](https://headscale.net/) server (such as [headscale-ansible](https://github.com/vidaks/headscale-ansible)).
 
 ## Features
 
-- **Official packaging:** Installs from Tailscale's signed Fedora repository, verifying both package and repository metadata GPG signatures.
-- **DNS preservation:** Sets `--accept-dns=false`. Verifies `/etc/resolv.conf` before and after execution to confirm DNS settings remain unchanged.
-- **Routing isolation:** Sets `--accept-routes=false`. Verifies the host default route before and after execution to prevent unexpected route changes.
-- **Inbound connection protection:** Enables `--shields-up` by default to block incoming connections from tailnet peers until explicitly permitted.
-- **Controlled routing opt-ins:** Exit node and subnet router advertising are disabled by default. Enabling either option configures required sysctl parameters, assigns `tailscale0` to the firewalld `trusted` zone, enables masquerade, and applies a forwarding policy.
-- **Headscale support:** Set `tailscale_login_server` to authenticate against a self-hosted Headscale instance rather than `login.tailscale.com`.
-- **Targeted firewall management:** Opens a single UDP port in the firewalld zone assigned to the default-route interface, discovered at runtime. Never runs `firewall-cmd --reload` to avoid dropping runtime container network rules.
-- **Encrypted credentials:** Reads authentication keys from Ansible Vault and enforces `no_log` on all sensitive tasks.
-- **Unprivileged status checks:** Uses `--operator=<user>` to allow non-root users to run `tailscale status` and diagnostic commands.
-- **Idempotent execution:** Consecutive runs report zero changes when no configuration drifted.
-- **Verification playbook:** Includes a read-only `verify.yml` playbook to validate security settings at any time without changing system state.
+- **Official packages:** installs from Tailscale's Fedora repository and verifies the GPG signatures of packages and repository metadata.
+- **DNS and routes stay unchanged:** sets `--accept-dns=false` and `--accept-routes=false`, and stops with an error if `/etc/resolv.conf` or the default route changed during the run.
+- **No inbound connections:** `--shields-up` blocks connections from tailnet peers until you turn it off.
+- **One open port:** the firewall change on a client is a single UDP port.
+- **Routing is opt-in:** an exit node or subnet router also gets IP forwarding, `tailscale0` in the firewalld `trusted` zone, masquerade and a forwarding policy.
+- **Protected credentials:** the auth key comes from Ansible Vault, and tasks that handle it use `no_log`.
+- **Status without sudo:** `--operator=<user>` lets one local account run `tailscale` commands.
 
 ## Requirements
 
-### Control Node
+Control node: `ansible-core` 2.15 or newer and the collections in `requirements.yml`.
 
-- `ansible-core` 2.15 or newer
-- Collections: `ansible.posix`, `community.general` (installed via `requirements.yml`)
-
-### Managed Node
-
-- Fedora (tested on Fedora 43)
-- `systemd`
-- `firewalld` as the active firewall manager
-- Python 3 available to Ansible
-- A user account with `sudo` permissions (the playbook escalates privilege per-task; no play-level `become`)
+Managed node: Fedora with `firewalld` as the active firewall manager, Python 3 and an account with `sudo`. Each task escalates on its own, so the play has no `become`.
 
 ## Quick Start
 
@@ -66,13 +51,11 @@ node1 ansible_host=<ip-or-hostname> ansible_user=<user>
 EOF
 ```
 
-For local testing on the current machine, use `ansible_connection=local`.
+To manage the current machine, use `ansible_connection=local`. `ansible.cfg` turns off SSH host key checking, so set `host_key_checking = True` before you manage a remote host.
 
-`inventory.ini`, `group_vars/`, and `host_vars/` are excluded from version control. Keep real hostnames, domains, and IP addresses in those files.
+`inventory.ini`, `group_vars/` and `host_vars/` are gitignored. Keep real hostnames, domains and addresses there.
 
 ### 4. Override role defaults (optional)
-
-Override defaults in `group_vars/all/vars.yml` if needed:
 
 ```bash
 mkdir -p group_vars/all
@@ -87,7 +70,7 @@ See [Role variables](#role-variables) for available settings.
 
 ### 5. Generate an auth key
 
-- **Hosted Tailscale:** Create a pre-authorized, single-use, non-ephemeral key in the [admin console](https://login.tailscale.com/admin/settings/keys). Set a short expiration period.
+- **Hosted Tailscale:** Create a pre-authorized, single-use, non-ephemeral key in the [admin console](https://login.tailscale.com/admin/settings/keys). Set a short lifetime.
 - **Headscale:** Generate a pre-auth key on the coordinator (`headscale preauthkeys create --user <id> --expiration 24h`).
 
 ### 6. Encrypt the auth key
@@ -105,30 +88,20 @@ tailscale_authkey: tskey-auth-XXXXXXXXXXXXXXXXXXXXXXXXXX
 ### 7. Apply the playbook
 
 ```bash
-ansible-playbook site.yml --check --diff    # preview changes
-ansible-playbook site.yml                   # apply configuration
-ansible-playbook verify.yml                 # verify settings
-ansible-playbook site.yml                   # verify changed=0
+ansible-playbook site.yml --check --diff
+ansible-playbook site.yml
+ansible-playbook verify.yml
+ansible-playbook site.yml                   # must report changed=0
 ```
 
 ## Role Variables
 
-### Required Variables
-
-Supply through the encrypted vault (`group_vars/all/vault.yml`):
-
-| Variable | Description |
-|---|---|
-| `tailscale_authkey` | Pre-authorized auth key from the Tailscale admin console or Headscale coordinator |
-
-### Default Variables
-
-Configured in `roles/tailscale/defaults/main.yml`. Override in `group_vars/all/vars.yml` or `host_vars/<hostname>.yml`:
+`tailscale_authkey` is required and belongs in the encrypted `group_vars/all/vault.yml`. The others have defaults in `roles/tailscale/defaults/main.yml`. Override them in `group_vars/all/vars.yml` or `host_vars/<hostname>.yml`:
 
 | Variable | Default | Description |
 |---|---|---|
 | `tailscale_listen_port` | `41641` | UDP listen port. Values below 1024 are rejected. Ports in 49152 to 65535 are recommended. |
-| `tailscale_login_server` | `""` | Coordination server URL. Empty uses hosted Tailscale; specify an `https://` URL for Headscale. |
+| `tailscale_login_server` | `""` | Coordination server URL. Empty uses hosted Tailscale; use an `https://` URL for Headscale. It applies only when the node logs in, so log out first to change it. |
 | `tailscale_operator_user` | `{{ ansible_user_id }}` | Local account permitted to run `tailscale` commands without sudo. |
 | `tailscale_hostname` | `{{ inventory_hostname_short }}` | Machine name displayed in the tailnet admin console. |
 | `tailscale_firewalld_zone` | `""` | Firewalld zone. Empty string auto-discovers the zone assigned to the default-route interface. |
@@ -145,17 +118,7 @@ Configured in `roles/tailscale/defaults/main.yml`. Override in `group_vars/all/v
 
 ## Usage
 
-Basic playbook:
-
-```yaml
-- hosts: tailscale_nodes
-  gather_facts: true
-  become: false
-  roles:
-    - role: tailscale
-```
-
-Playbook with custom options:
+`site.yml` applies the role to the group `tailscale_nodes`. To set options in your own playbook:
 
 ```yaml
 - hosts: tailscale_nodes
@@ -170,33 +133,18 @@ Playbook with custom options:
 
 ## Verification
 
-Run the read-only verification playbook at any time:
-
 ```bash
 ansible-playbook verify.yml
 ```
 
-The playbook asserts:
-
-1. `tailscale status --json` reports `BackendState == Running` and `Self.Online`.
-2. The default network route matches the preflight check.
-3. The checksum of `/etc/resolv.conf` matches the preflight check.
-4. The configured UDP port is open in the active firewalld zone.
-5. `tailscaled` is listening on the configured UDP port.
+The playbook changes nothing and can run at any time. It checks that the node is running and online, that the UDP port is open in the firewalld zone, and that `tailscaled` listens on it. `site.yml` runs the same checks, and also compares the default route and `/etc/resolv.conf` with their state before the run.
 
 ## Rollback
 
-To disconnect from the tailnet without removing software:
+To disconnect from the tailnet and keep the software:
 
 ```bash
 sudo tailscale down
-```
-
-Confirm that system network settings remain intact:
-
-```bash
-ip route show default
-cat /etc/resolv.conf
 ```
 
 To remove Tailscale completely:
@@ -225,13 +173,15 @@ sudo firewall-cmd --permanent --delete-policy=tailscale-egress
 sudo rm -f /etc/sysctl.d/99-tailscale.conf
 ```
 
+The live policy and IP forwarding stay active until the next reboot. Do not run `firewall-cmd --reload` on a host with Podman: it drops the runtime rules that containers need.
+
 ## Auth Key Rotation
 
-1. Revoke the existing key in the admin console or with `headscale preauthkeys expire`.
+1. Revoke the old key in the admin console or with `headscale preauthkeys expire`.
 2. Generate a new pre-authorized key with matching tags.
 3. Run `ansible-vault edit group_vars/all/vault.yml` and update `tailscale_authkey`.
-4. Run `sudo tailscale logout` on the managed node to reset authentication.
-5. Run `ansible-playbook site.yml`. The role identifies the logged-out state and authenticates with the new key.
+4. Run `sudo tailscale logout` on the managed node.
+5. Run `ansible-playbook site.yml`. The role logs in with the new key.
 
 ## Troubleshooting
 
@@ -240,14 +190,11 @@ sudo rm -f /etc/sysctl.d/99-tailscale.conf
 | `tailscale_authkey is empty` during preflight | Verify that `.vault_pass` exists and decrypts `group_vars/all/vault.yml`. |
 | `Resolved firewalld zone is empty` | Assign a firewalld zone to your default network interface, or set `tailscale_firewalld_zone` explicitly. |
 | Default route changed after apply | Run `sudo tailscale down` immediately and check routing tables with `ip route show table all`. |
-| `/etc/resolv.conf changed` | Check `systemctl status systemd-resolved` and inspect DNS managers for external modifications. |
-| Re-running `site.yml` reports `changed > 0` | Inspect task output to determine which task triggered changes. |
+| `/etc/resolv.conf changed` | Check `systemctl status systemd-resolved` and find what else manages DNS. |
 | `tailscaled` is not listening on the configured port | Run `sudo systemctl daemon-reload && sudo systemctl restart tailscaled` to reload systemd drop-ins. |
 | Peers cannot establish new connections through exit node | Verify that the `tailscale-egress` policy is present and active in firewalld. |
 
 ## Development
-
-Run `ansible-lint` and playbook syntax checks:
 
 ```bash
 ansible-lint

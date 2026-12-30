@@ -1,7 +1,4 @@
 ---
-# Pin the listen port via a systemd drop-in so it persists across reboots and
-# upgrades independently of `tailscale up` state.
-
 - name: Systemd override — ensure drop-in directory exists
   become: true
   ansible.builtin.file:
@@ -12,11 +9,8 @@
     mode: "0755"
 
 - name: Systemd override — write PORT environment override
-  # The Fedora package ships /etc/default/tailscaled with PORT="41641" loaded
-  # via EnvironmentFile= in the main unit. systemd's EnvironmentFile is
-  # resolved after Environment=, so a bare `Environment=PORT=…` drop-in is
-  # silently overridden. Resetting EnvironmentFile= (empty) drops the package
-  # default; FLAGS="" was the only other var there and is fine to lose.
+  # EnvironmentFile= wins over Environment=, and the package's /etc/default/tailscaled sets
+  # PORT. The empty EnvironmentFile= drops that file, and its FLAGS with it.
   become: true
   ansible.builtin.copy:
     dest: "{{ tailscale_systemd_override_file }}"

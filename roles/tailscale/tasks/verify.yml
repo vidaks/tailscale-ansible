@@ -1,10 +1,8 @@
 ---
-# Post-apply verification. Safe to run standalone via verify.yml.
+# verify.yml also runs this on its own, so nothing here may change state.
 
 - name: Verify — tailscale backend is Running and online
-  # Poll up to ~30s. After a handler-driven restart the daemon may take a
-  # couple of seconds to re-register with the coordinator before reporting
-  # Online; without retries the in-play verify can race that.
+  # After a restart the daemon needs a few seconds before it reports Online.
   become: true
   ansible.builtin.command: tailscale status --json
   register: tailscale_status_post
@@ -34,9 +32,7 @@
   check_mode: false
 
 - name: Verify — assert default route unchanged
-  # When run standalone (verify.yml), tailscale_pre_default_route is unset so the
-  # default resolves to the current value — the assertion always passes. Pre/post
-  # drift detection only works when site.yml runs preflight.yml first.
+  # Compares only after preflight.yml in site.yml. With verify.yml alone it always passes.
   ansible.builtin.assert:
     that:
       - tailscale_post_route.stdout | from_json == tailscale_pre_default_route | default(tailscale_post_route.stdout | from_json)
@@ -47,7 +43,6 @@
       Investigate before continuing. Rollback: `sudo tailscale down`.
 
 - name: Verify — re-read /etc/resolv.conf
-  # See preflight.yml for why follow: true is required on Fedora.
   ansible.builtin.stat:
     path: /etc/resolv.conf
     follow: true
@@ -55,8 +50,7 @@
   check_mode: false
 
 - name: Verify — assert resolv.conf checksum unchanged
-  # Same standalone caveat as the route check above: comparison is a no-op unless
-  # preflight.yml set tailscale_pre_resolv_checksum earlier in the same play.
+  # Always passes with verify.yml alone, like the route check above.
   ansible.builtin.assert:
     that:
       - tailscale_post_resolv.stat.checksum == (tailscale_pre_resolv_checksum | default(tailscale_post_resolv.stat.checksum))

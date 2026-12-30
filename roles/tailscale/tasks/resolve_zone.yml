@@ -1,6 +1,5 @@
 ---
-# Read-only firewalld zone resolution. Sets `tailscale_zone`.
-# Used by both firewall.yml (before opening) and verify.yml (before querying).
+# Read-only, because verify.yml also runs it. Sets tailscale_zone.
 
 - name: Resolve zone — discover default-route interface
   ansible.builtin.shell: >-

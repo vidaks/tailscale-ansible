@@ -1,6 +1,4 @@
 ---
-# Capture host state we must not disturb, and validate input shape.
-
 - name: Preflight — validate listen port is a valid UDP port
   ansible.builtin.assert:
     that:
@@ -44,9 +42,7 @@
     tailscale_pre_default_route: "{{ tailscale_preflight_route.stdout | from_json }}"
 
 - name: Preflight — snapshot /etc/resolv.conf checksum
-  # follow: true is required on Fedora because /etc/resolv.conf is a symlink
-  # to /run/systemd/resolve/stub-resolv.conf — stat without follow returns
-  # symlink metadata only and no checksum is computed.
+  # /etc/resolv.conf is a symlink on Fedora. Without follow there is no checksum.
   ansible.builtin.stat:
     path: /etc/resolv.conf
     follow: true

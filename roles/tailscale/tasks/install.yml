@@ -1,6 +1,4 @@
 ---
-# Install from Tailscale's official Fedora repo, not Fedora packages.
-
 - name: Install — add Tailscale GPG key
   become: true
   ansible.builtin.rpm_key:
