@@ -51,7 +51,7 @@ node1 ansible_host=<ip-or-hostname> ansible_user=<user>
 EOF
 ```
 
-To manage the current machine, use `ansible_connection=local`. `ansible.cfg` turns off SSH host key checking, so set `host_key_checking = True` before you manage a remote host.
+To manage the current machine, use `ansible_connection=local`. For a remote host, connect once with `ssh` and accept its host key, because Ansible refuses a host with an unknown key.
 
 `inventory.ini`, `group_vars/` and `host_vars/` are gitignored. Keep real hostnames, domains and addresses there.
 
