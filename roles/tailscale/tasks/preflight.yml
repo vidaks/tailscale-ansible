@@ -10,15 +10,18 @@
       below 1024 are rejected). IANA dynamic range 49152..65535 is recommended
       for defense-in-depth. Current value: {{ tailscale_listen_port | default('<unset>') }}.
 
+- name: Preflight — check whether the auth key is set
+  ansible.builtin.set_fact:
+    tailscale_authkey_is_set: "{{ tailscale_authkey is string and tailscale_authkey | length > 0 }}"
+  no_log: true
+
 - name: Preflight — validate auth key is set
   ansible.builtin.assert:
     that:
-      - tailscale_authkey is string
-      - tailscale_authkey | length > 0
+      - tailscale_authkey_is_set | bool
     fail_msg: >-
-      tailscale_authkey is empty. Ensure inventory/production/group_vars/all/vault.yml
-      group_vars/all/vault.yml defines tailscale_authkey and that ansible-vault can decrypt it.
-  no_log: true
+      tailscale_authkey is empty. Make sure that group_vars/all/vault.yml defines
+      tailscale_authkey and that ansible-vault can decrypt it.
 
 - name: Preflight — validate login server URL when set
   ansible.builtin.assert:
