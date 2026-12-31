@@ -34,7 +34,9 @@
     state: enabled
   when: tailscale_advertise_exit_node | bool or (tailscale_advertise_routes | length > 0)
 
-# Without this policy, new connections from the trusted zone to other zones are rejected.
+# The trusted zone already forwards everything, so this policy repeats what the zone allows.
+# firewall-cmd creates a policy only in the permanent configuration, and firewalld loads it
+# at its next start.
 # Never run `firewall-cmd --reload` here: it drops the runtime-only zone sources that
 # netavark adds for the podman bridges, and DNS between the containers stops working.
 - name: Firewall — create tailscale-egress policy (trusted → ANY → ACCEPT)
@@ -48,13 +50,6 @@
         firewall-cmd --permanent --policy=tailscale-egress --add-ingress-zone=trusted
         firewall-cmd --permanent --policy=tailscale-egress --add-egress-zone=ANY
         firewall-cmd --permanent --policy=tailscale-egress --set-target=ACCEPT
-        created=1
-      fi
-      if ! firewall-cmd --get-policies | tr ' ' '\n' | grep -qx tailscale-egress; then
-        firewall-cmd --new-policy=tailscale-egress
-        firewall-cmd --policy=tailscale-egress --add-ingress-zone=trusted
-        firewall-cmd --policy=tailscale-egress --add-egress-zone=ANY
-        firewall-cmd --policy=tailscale-egress --set-target=ACCEPT
         created=1
       fi
       if [[ $created -eq 1 ]]; then echo CREATED; else echo EXISTS; fi

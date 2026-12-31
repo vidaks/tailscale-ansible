@@ -192,7 +192,7 @@ The live policy and IP forwarding stay active until the next reboot. Do not run 
 | Default route changed after apply | Run `sudo tailscale down` immediately and check routing tables with `ip route show table all`. |
 | `/etc/resolv.conf changed` | Check `systemctl status systemd-resolved` and find what else manages DNS. |
 | `tailscaled` is not listening on the configured port | Run `sudo systemctl daemon-reload && sudo systemctl restart tailscaled` to reload systemd drop-ins. |
-| Peers cannot establish new connections through exit node | Verify that the `tailscale-egress` policy is present and active in firewalld. |
+| Peers cannot establish new connections through exit node | Check that `tailscale0` is in the firewalld `trusted` zone, that `net.ipv4.ip_forward` is `1`, and that the coordinator approved the route. |
 
 ## Development
 
