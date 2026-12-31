@@ -53,6 +53,16 @@
   changed_when: true
   no_log: true
 
+# `tailscale set` does not report whether it changed anything, so the settings are compared.
+- name: Configure — read the settings before the drift correction
+  become: true
+  ansible.builtin.command: tailscale debug prefs
+  register: tailscale_prefs_pre
+  when: tailscale_already_up
+  changed_when: false
+  check_mode: false
+  no_log: true
+
 - name: Configure — drift-correct with tailscale set (idempotent)
   become: true
   ansible.builtin.command:
@@ -69,7 +79,16 @@
       - "--hostname={{ tailscale_hostname }}"
   register: tailscale_set_result
   when: tailscale_already_up
-  changed_when: false  # `tailscale set` does not report whether it changed anything
+  changed_when: false  # the next task reports the change
   failed_when:
     - tailscale_set_result.rc is defined
     - tailscale_set_result.rc != 0
+
+- name: Configure — report corrected settings
+  become: true
+  ansible.builtin.command: tailscale debug prefs
+  register: tailscale_prefs_post
+  when: tailscale_already_up
+  changed_when: tailscale_prefs_post.stdout != tailscale_prefs_pre.stdout
+  check_mode: false
+  no_log: true
